@@ -1,4 +1,4 @@
-﻿using AdventOfCode.Year2025;
+﻿using AdventOfCode.Year2026;
 
 namespace AdventOfCode
 {
@@ -6,8 +6,8 @@ namespace AdventOfCode
     {
         static void Main(string[] args)
         {
-            Day12.Part1();
-            Day12.Part2();
+            Day1.Part1();
+            Day1.Part2();
         }
     }
 }
