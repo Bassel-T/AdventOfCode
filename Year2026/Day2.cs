@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
+using static System.Net.Mime.MediaTypeNames;
 
 namespace AdventOfCode.Year2026
 {
@@ -51,6 +52,16 @@ namespace AdventOfCode.Year2026
             Console.WriteLine(dist);
         }
 
+        public static Dictionary<char, int> Priority = new Dictionary<char, int>()
+        {
+            { 'r', 0 },
+            { 'o', 5 },
+            { 'y', 4 },
+            { 'g', 3 },
+            { 'b', 2 },
+            { 'v', 1 }
+        };
+
         public static void Part2()
         {
             var text = File.ReadAllText("input.txt").ToCharArray();
@@ -70,5 +81,31 @@ namespace AdventOfCode.Year2026
 
             Console.WriteLine(solution);
         } 
+
+        public static void Part2_AllSolutions()
+        {
+            var text = File.ReadAllText("input.txt").ToCharArray();
+            text = text.OrderBy(x => Priority[x]).ToArray();
+
+            var pos = 'r';
+            var dist = 0;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                var nextPos = text[i];
+                if (Map[nextPos] > Map[pos])
+                {
+                    dist += Map[nextPos] - Map[pos];
+                }
+                else
+                {
+                    dist += Map[nextPos] - Map[pos] + 6;
+                }
+
+                pos = nextPos;
+            }
+
+            Console.WriteLine(dist);
+        }
     }
 }
