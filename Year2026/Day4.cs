@@ -21,7 +21,7 @@ namespace AdventOfCode.Year2026
                 {
                     bool validSequence = true;
 
-                    for (int j = 0; j < line.Length; j++)
+                    for (int j = 0; j < i; j++)
                     {
                         var characters = line.Skip(j).Where((c, index) => index % i == 0);
                         if (characters.Except("?").Distinct().Count() > 1)
@@ -57,7 +57,7 @@ namespace AdventOfCode.Year2026
             {
                 bool validSequence = true;
 
-                for (int j = 0; j < line.Length; j++)
+                for (int j = 0; j < i; j++)
                 {
                     var characters = line.Skip(j).Where((c, index) => index % i == 0);
                     if (characters.Except("?").Distinct().Count() > 1)
