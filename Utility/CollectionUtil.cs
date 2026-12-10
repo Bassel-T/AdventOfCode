@@ -96,7 +96,7 @@ namespace AdventOfCode.Utility
         /// <param name="grid"></param>
         /// <param name="v"></param>
         /// <returns></returns>
-        public static (int x, int y) FindCoordsInGrid<T>(List<List<T>> grid, T? v) => v == null ? (-1, -1) : grid
+        public static (int x, int y) FindCoordsInGrid<T>(IEnumerable<IEnumerable<T>> grid, T? v) => v == null ? (-1, -1) : grid
                                                                                                         .SelectMany((row, x) => row
                                                                                                             .Select((val, y) => new { Value = val, X = x, Y = y }))
                                                                                                             .Where(item => item.Value.Equals(v))
