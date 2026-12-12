@@ -2,6 +2,7 @@
 using Microsoft.Z3;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -143,12 +144,16 @@ namespace AdventOfCode.Year2026
                     .ToArray())
                 .ToArray();
 
+            int maxToResolve = text.Sum(row => row.Count(col => col != '#'));
+
+            // Initial algorithm again
             var madeProgress = true;
 
             while (madeProgress)
             {
                 madeProgress = false;
-
+                
+                // Resolve obvious stuff from Part 1
                 for (int i = 0; i < text.Length; i++)
                 {
                     for (int j = 0; j < text[i].Length; j++)
@@ -232,107 +237,10 @@ namespace AdventOfCode.Year2026
                         }
                     }
                 }
-            }
 
-            // Initial State
-            for (int i = 0; i < text.Length; i++)
-            {
-                for (int j = 0; j < text[i].Length; j++)
-                {
-                    if (text[i][j])
-                        continue;
+                var generatedSubgraphs = AssignSubgraphs(text);
 
-                    UpdateNeighborPotentials(text, i, j);
-                }
-            }
-
-            Stack<Day9Part2HelperState> states = new Stack<Day9Part2HelperState>();
-            int pointer = 0; // 140 * x + y
-
-            while (pointer < text.Length * text[0].Length)
-            {
-                int x = pointer / text[0].Length;
-                int y = pointer % text[0].Length;
-
-                if (x == 3 && y == 1)
-                {
-                    Console.Write("");
-                }
-
-                if (text[x][y])
-                {
-                    if (pointer == text.Length * text[0].Length - 1)
-                    {
-                        if (!CheckLegal(text))
-                        {
-                            if (states.Count == 0)
-                            {
-                                Console.WriteLine("No solution found.");
-                                return;
-                            }
-                            var lastState = states.Pop();
-                            text = [.. lastState.Grid];
-                            pointer = lastState.X * text[0].Length + lastState.Y;
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        pointer++;
-                    }
-                    continue;
-                }
-
-
-                if (text[x][y].NextIndexToTry < text[x][y].LegalMoves.Count)
-                {
-                    text[x][y].Current = text[x][y].LegalMoves[text[x][y].NextIndexToTry];
-                    text[x][y].NextIndexToTry++;
-
-                    states.Push(new Day9Part2HelperState() { Grid = text.Select(x => x.Select(y => y.Clone()).ToArray()).ToArray(), X = x, Y = y });
-                    pointer++;
-
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        for (int j = -1; j <= 1; j++)
-                        {
-                            int nx = x + i;
-                            int ny = y + j;
-                            if (nx >= 0 && nx < text.Length && ny >= 0 && ny < text[0].Length && !text[nx][ny])
-                            {
-                                UpdateNeighborPotentials(text, nx, ny);
-                            }
-                        }
-                    }
-                }
-                else if (text.All(x => x.All(y => y != '.')))
-                {
-                    if (!CheckLegal(text))
-                    {
-                        if (states.Count == 0)
-                        {
-                            Console.WriteLine("No solution found.");
-                            return;
-                        }
-                        var lastState = states.Pop();
-                        text = [.. lastState.Grid];
-                        pointer = lastState.X * text[0].Length + lastState.Y;
-                    }
-                }
-                else
-                {
-                    if (states.Count == 0)
-                    {
-                        Console.WriteLine("No solution found.");
-                        return;
-                    }
-                    var lastState = states.Pop();
-                    text = [.. lastState.Grid];
-                    pointer = lastState.X * text[0].Length + lastState.Y;
-                }
+                madeProgress = ResolveSubgraphs(text, generatedSubgraphs, maxToResolve);
             }
 
             long cost = 0;
@@ -359,12 +267,128 @@ namespace AdventOfCode.Year2026
             Console.WriteLine($"Total cost: {cost}");
         }
 
-
-        private class Day9Part2HelperState
+        private static List<int> AssignSubgraphs(Day9Part2HelperTile[][] text)
         {
-            public Day9Part2HelperTile[][] Grid { get; set; }
-            public int X { get; set; }
-            public int Y { get; set; }
+            foreach (var tile in text.SelectMany(row => row))
+                tile.Subgraph = -1;
+
+            var knownTilesPerSubgraph = new List<int>();
+
+            for (int row = 0; row < text.Length; row++)
+            {
+                for (int col = 0; col < text[0].Length; col++)
+                {
+                    var startTile = text[row][col];
+                    
+                    if (startTile.Subgraph != -1 || !startTile.IsFixed || startTile.Current == '#')
+                        continue;
+
+                    int subgraph = knownTilesPerSubgraph.Count;
+                    int knownTiles = 0;
+                    var tilesToVisit = new Queue<Day9Part2HelperTile>();
+
+                    startTile.Subgraph = subgraph;
+                    tilesToVisit.Enqueue(startTile);
+
+                    // Floodfill subgraphs
+                    while (tilesToVisit.Count > 0)
+                    {
+                        var tile = tilesToVisit.Dequeue();
+                        knownTiles++;
+
+                        foreach (var connectedTile in GetConnectedTiles(text, tile))
+                        {
+                            if (connectedTile.Subgraph != -1)
+                                continue;
+
+                            connectedTile.Subgraph = subgraph;
+
+                            if (connectedTile.IsFixed)
+                                tilesToVisit.Enqueue(connectedTile);
+                        }
+                    }
+
+                    knownTilesPerSubgraph.Add(knownTiles);
+                }
+            }
+
+            return knownTilesPerSubgraph;
+        }
+
+        private static int[] Directions = { 0, 1, 2, 3 };
+        private static string[] MovesConnecting = { "|LJ", "|F7", "-7J", "-FL" }; // up, down, left, right
+        private static int[] StepX = { -1, 1, 0, 0 };
+        private static int[] StepY = { 0, 0, -1, 1 };
+
+        private static List<Day9Part2HelperTile> GetConnectedTiles(Day9Part2HelperTile[][] text, Day9Part2HelperTile tile)
+        {
+            List<Day9Part2HelperTile> connections = [];
+            for (int direction = 0; direction < 4; direction++)
+            {
+                if (!MovesConnecting[direction].Contains(tile.Current))
+                    continue;
+
+                var connectedTile = GetNeighborTile(text, tile, direction);
+
+                if (connectedTile != null)
+                    connections.Add(connectedTile);
+            }
+
+            return connections;
+        }
+
+        private static Day9Part2HelperTile? GetNeighborTile(Day9Part2HelperTile[][] text, Day9Part2HelperTile tile, int direction)
+        {
+            int nx = tile.X + StepX[direction];
+            int ny = tile.Y + StepY[direction];
+
+            if (nx >= 0 && nx < text.Length && ny >= 0 && ny < text[0].Length)
+                return text[nx][ny];
+
+            return null;
+        }
+
+        private static bool ResolveSubgraphs(Day9Part2HelperTile[][] text, List<int> knownTilesPerSubgraph, int totalTraceTiles)
+        {
+            bool madeProgress = false;
+
+            foreach (var tile in text.SelectMany(row => row))
+            {
+                if (tile.IsFixed || tile.Subgraph == -1)
+                    continue;
+
+                var neighbors = GetNeighbors(text, tile.X, tile.Y);
+
+                List<bool> isBlocked = [ IsWallAbove(neighbors), IsWallBelow(neighbors), IsWallLeft(neighbors), IsWallRight(neighbors) ];
+                List<bool> connectsToTile = [ TileConnectsUp(neighbors), TileConnectsDown(neighbors), TileConnectsLeft(neighbors), TileConnectsRight(neighbors) ];
+
+                bool closesFinalLoop = knownTilesPerSubgraph[tile.Subgraph] + 2 >= totalTraceTiles;
+
+                for (int direction = 0; direction < 4; direction++)
+                {
+                    var neighbor = GetNeighborTile(text, tile, direction);
+                    bool sameSubgraph = neighbor != null && !neighbor.IsFixed && neighbor.Subgraph == tile.Subgraph;
+
+                    if (sameSubgraph && !closesFinalLoop)
+                        isBlocked[direction] = true;
+                }
+
+                int entryDirection = connectsToTile.FindIndex(x => x);
+
+                var exitDirections = Directions
+                    .Where(direction => direction != entryDirection && !isBlocked[direction])
+                    .ToList();
+
+                if (entryDirection == -1 || exitDirections.Count != 1)
+                    continue;
+
+                tile.Current = MovesConnecting[entryDirection].Intersect(MovesConnecting[exitDirections[0]]).Single();
+                tile.IsFixed = true;
+                knownTilesPerSubgraph[tile.Subgraph]++;
+                madeProgress = true;
+            }
+
+            return madeProgress;
         }
 
         private class Day9Part2HelperTile
@@ -374,23 +398,10 @@ namespace AdventOfCode.Year2026
             public List<char> LegalMoves { get; set; } = new List<char> { '|','-', 'F', '7', 'L', 'J' };
             public int X { get; set; }
             public int Y { get; set; }
-            public int NextIndexToTry { get; set; } = 0;
+            public int Subgraph { get; set; }
 
             public static implicit operator char(Day9Part2HelperTile helper) => helper.Current;
             public static implicit operator bool(Day9Part2HelperTile helper) => helper.IsFixed;
-
-            public Day9Part2HelperTile Clone()
-            {
-                return new Day9Part2HelperTile
-                {
-                    IsFixed = this.IsFixed,
-                    Current = this.Current,
-                    LegalMoves = new List<char>(this.LegalMoves),
-                    X = this.X,
-                    Y = this.Y,
-                    NextIndexToTry = this.NextIndexToTry
-                };
-            }
         }
 
         private static char[][] GetNeighbors(char[][] grid, int x, int y)
@@ -431,154 +442,6 @@ namespace AdventOfCode.Year2026
                 }
             }
             return neighbors;
-        }
-
-        private static void UpdateNeighborPotentials(Day9Part2HelperTile[][] grid, int x, int y)
-        {
-            var neighbors = GetNeighbors(grid, x, y);
-
-            if (IsWallAbove(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('L');
-                grid[x][y].LegalMoves.Remove('J');
-                grid[x][y].LegalMoves.Remove('|');
-            }
-
-            if (IsWallBelow(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('F');
-                grid[x][y].LegalMoves.Remove('7');
-                grid[x][y].LegalMoves.Remove('|');
-            }
-
-            if (IsWallLeft(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('7');
-                grid[x][y].LegalMoves.Remove('J');
-                grid[x][y].LegalMoves.Remove('-');
-            }
-
-            if (IsWallRight(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('F');
-                grid[x][y].LegalMoves.Remove('L');
-                grid[x][y].LegalMoves.Remove('-');
-            }
-
-            if (TileConnectsDown(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('L');
-                grid[x][y].LegalMoves.Remove('J');
-                grid[x][y].LegalMoves.Remove('-');
-            }
-
-            if (TileConnectsUp(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('F');
-                grid[x][y].LegalMoves.Remove('7');
-                grid[x][y].LegalMoves.Remove('-');
-            }
-
-            if (TileConnectsLeft(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('F');
-                grid[x][y].LegalMoves.Remove('L');
-                grid[x][y].LegalMoves.Remove('|');
-            }
-
-            if (TileConnectsRight(neighbors))
-            {
-                grid[x][y].LegalMoves.Remove('7');
-                grid[x][y].LegalMoves.Remove('J');
-                grid[x][y].LegalMoves.Remove('|');
-            }
-        }
-
-        private static void PrintGrid(Day9Part2HelperTile[][] grid)
-        {
-            for (int i = 0; i < grid.Length; i++)
-            {
-                for (int j = 0; j < grid[i].Length; j++)
-                {
-                    Console.Write(grid[i][j].Current);
-                }
-                Console.WriteLine();
-            }
-            Console.WriteLine();
-        }
-
-        private static bool CheckLegal(Day9Part2HelperTile[][] text)
-        {
-            // Valiate it's a singular closed loop
-            int checkX = 0;
-            int checkY = 0;
-
-            bool[][] visited = new bool[text.Length][];
-            for (int i = 0; i < text.Length; i++)
-                visited[i] = new bool[text[0].Length];
-
-            while (!visited[checkX][checkY])
-            {
-                visited[checkX][checkY] = true;
-
-                if (text[checkX][checkY] == '|')
-                {
-                    if (visited[checkX - 1][checkY])
-                        checkX++;
-                    else
-                        checkX--;
-                }
-                else if (text[checkX][checkY] == '-')
-                {
-                    if (visited[checkX][checkY - 1])
-                        checkY++;
-                    else
-                        checkY--;
-                }
-                else if (text[checkX][checkY] == 'F')
-                {
-                    if (visited[checkX + 1][checkY])
-                        checkY++;
-                    else
-                        checkX++;
-                }
-                else if (text[checkX][checkY] == '7')
-                {
-                    if (visited[checkX + 1][checkY])
-                        checkY--;
-                    else
-                        checkX++;
-                }
-                else if (text[checkX][checkY] == 'L')
-                {
-                    if (visited[checkX - 1][checkY])
-                        checkY++;
-                    else
-                        checkX--;
-                }
-                else if (text[checkX][checkY] == 'J')
-                {
-                    if (visited[checkX - 1][checkY])
-                        checkY--;
-                    else
-                        checkX--;
-                }
-            }
-
-            var valid = true;
-            for (int i = 0; i < visited.Length; i++)
-            {
-                for (int j = 0; j < visited[i].Length; j++)
-                {
-                    if (!visited[i][j] && text[i][j] != '.' && text[i][j] != '#')
-                    {
-                        valid = false;
-                        break;
-                    }
-                }
-            }
-
-            return valid;
         }
     }
 }
